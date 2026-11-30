@@ -1,0 +1,20 @@
+{
+  "localization": {
+    "enabled": true,
+    "repo": "antigravity-cn-community/Antigravity-Chinese-Localization",
+    "requireExactVersion": true,
+    "restartDelaySeconds": 2
+  },
+  "dashboard": {
+    "enabled": true,
+    "repo": "nkjDSLcvanv/antigravity-codex-theme",
+    "ref": "main",
+    "features": ["metrics", "suggest"],
+    "enforceNoDualI18n": true
+  },
+  "antigravity": {
+    "customInstallPaths": [
+      "D:\\Antigravity"
+    ]
+  }
+}

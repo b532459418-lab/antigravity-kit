@@ -1,0 +1,13 @@
+# Runtime cache, logs & temporary downloads
+.cache/
+*.log
+*.tmp
+app.asar
+app.asar.*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+node_modules/

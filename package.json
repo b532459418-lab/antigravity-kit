@@ -1,0 +1,19 @@
+{
+  "name": "antigravity-kit",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Personal orchestrator and configuration kit combining Antigravity-Chinese-Localization and antigravity-codex-theme without blocking upstream updates.",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "check": "node --check cli.mjs",
+    "install-kit": "node cli.mjs install",
+    "update-kit": "node cli.mjs update",
+    "doctor": "node cli.mjs doctor",
+    "sync-config": "node cli.mjs sync-config",
+    "pull-config": "node cli.mjs pull-config",
+    "restore": "node cli.mjs restore"
+  }
+}
