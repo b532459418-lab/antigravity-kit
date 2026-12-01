@@ -75,6 +75,23 @@ function loadProfile() {
   return readJson(PROFILE_PATH);
 }
 
+function envWithLocalhostNoProxy() {
+  const existing = process.env.NO_PROXY || process.env.no_proxy || '';
+  const parts = existing
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const host of ['127.0.0.1', 'localhost', '::1']) {
+    if (!parts.includes(host)) parts.push(host);
+  }
+  const merged = parts.join(',');
+  return {
+    ...process.env,
+    NO_PROXY: merged,
+    no_proxy: merged
+  };
+}
+
 function runCommand(bin, cmdArgs, options = {}) {
   return spawnSync(bin, cmdArgs, {
     encoding: 'utf8',
@@ -371,6 +388,11 @@ function ensureWindowsCodexDaemonRunning() {
   const taskName = 'AntigravityCodexDaemonStarter';
   const ps = `
 $ErrorActionPreference = 'Stop'
+$curNoProxy = [Environment]::GetEnvironmentVariable('NO_PROXY', 'User')
+$parts = @()
+if ($curNoProxy) { $parts = $curNoProxy.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ } }
+foreach ($h in @('127.0.0.1','localhost','::1')) { if ($parts -notcontains $h) { $parts += $h } }
+[Environment]::SetEnvironmentVariable('NO_PROXY', ($parts -join ','), 'User')
 $vbs = '${vbsPath.replace(/'/g, "''")}'
 Unregister-ScheduledTask -TaskName '${taskName}' -Confirm:$false -ErrorAction SilentlyContinue
 $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "\`"$vbs\`""
@@ -393,7 +415,9 @@ Unregister-ScheduledTask -TaskName '${taskName}' -Confirm:$false -ErrorAction Si
 
 function runCodexDoctor() {
   if (!fs.existsSync(CODEX_INSTALLER)) return null;
-  const res = runCommand(process.execPath, ['--disable-warning=ExperimentalWarning', CODEX_INSTALLER, 'doctor']);
+  const res = runCommand(process.execPath, ['--disable-warning=ExperimentalWarning', CODEX_INSTALLER, 'doctor'], {
+    env: envWithLocalhostNoProxy()
+  });
   const raw = (res.stdout || '').trim();
   const jsonStart = raw.indexOf('{');
   if (jsonStart === -1) return { rawOutput: raw, stderr: (res.stderr || '').trim() };
