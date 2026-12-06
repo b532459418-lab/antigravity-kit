@@ -374,18 +374,21 @@ echo "[$(date)] Completed."
   child.unref();
 }
 
-function ensureWindowsCodexDaemonRunning() {
+function ensureWindowsCodexDaemonRunning({ forceRestartDetached = false } = {}) {
   if (process.platform !== 'win32') return { skipped: true };
   const vbsPath = path.join(CODEX_DEPLOY_DIR, 'AntigravityCodexThemeDaemon.vbs');
   if (!fs.existsSync(vbsPath)) {
     return { started: false, reason: `Missing ${vbsPath}` };
   }
   const doctorBefore = runCodexDoctor();
-  if (doctorBefore?.daemon?.runningCount >= 1) {
+  if (!forceRestartDetached && doctorBefore?.daemon?.runningCount >= 1) {
     return { started: false, alreadyRunning: true, pids: doctorBefore.daemon.pids };
   }
 
   const taskName = 'AntigravityCodexDaemonStarter';
+  const stopExisting = forceRestartDetached
+    ? `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match 'antigravity-codex-daemon|codex-theme' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 400;`
+    : '';
   const ps = `
 $ErrorActionPreference = 'Stop'
 $curNoProxy = [Environment]::GetEnvironmentVariable('NO_PROXY', 'User')
@@ -393,13 +396,14 @@ $parts = @()
 if ($curNoProxy) { $parts = $curNoProxy.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ } }
 foreach ($h in @('127.0.0.1','localhost','::1')) { if ($parts -notcontains $h) { $parts += $h } }
 [Environment]::SetEnvironmentVariable('NO_PROXY', ($parts -join ','), 'User')
+${stopExisting}
 $vbs = '${vbsPath.replace(/'/g, "''")}'
 Unregister-ScheduledTask -TaskName '${taskName}' -Confirm:$false -ErrorAction SilentlyContinue
 $action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "\`"$vbs\`""
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero)
 Register-ScheduledTask -TaskName '${taskName}' -Action $action -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName '${taskName}'
-Start-Sleep -Milliseconds 1500
+Start-Sleep -Milliseconds 1800
 Unregister-ScheduledTask -TaskName '${taskName}' -Confirm:$false -ErrorAction SilentlyContinue
 `;
   const res = runCommand('powershell.exe', ['-NoProfile', '-Command', ps]);
@@ -504,7 +508,7 @@ function installOrSyncDashboard(profile, { allowDualI18n = false } = {}) {
   const synced = syncCodexConfig(profile, { allowDualI18n });
   log(`Synced personal config (quotaStyle=${synced.quotaStyle}, theme=${synced.modules?.theme}, i18n=${synced.modules?.i18n}, metrics=${synced.modules?.metrics}).`);
 
-  const daemon = ensureWindowsCodexDaemonRunning();
+  const daemon = ensureWindowsCodexDaemonRunning({ forceRestartDetached: true });
   log(`Daemon status: ${JSON.stringify(daemon)}`);
   return { synced, daemon };
 }
@@ -717,7 +721,7 @@ async function cmdUpdate() {
       if (res.stderr) process.stderr.write(res.stderr);
       if (!checkOnly && res.status === 0) {
         syncCodexConfig(profile, { allowDualI18n });
-        ensureWindowsCodexDaemonRunning();
+        ensureWindowsCodexDaemonRunning({ forceRestartDetached: true });
       }
     }
   }
