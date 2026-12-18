@@ -24,6 +24,8 @@ const CUSTOM_CSS_SRC = path.join(CONFIG_DIR, 'custom.css');
 const CUSTOM_JS_SRC = path.join(CONFIG_DIR, 'custom.js');
 const CACHE_DIR = path.join(__dirname, '.cache');
 const WIN_APPLY_SCRIPT = path.join(__dirname, 'scripts', 'win-apply-asar.ps1');
+const WIN_LAUNCHER_VBS = path.join(__dirname, 'scripts', 'launch-antigravity.vbs');
+const DESKTOP_LAUNCHER_NAME = 'Antigravity.lnk';
 
 const CODEX_DEPLOY_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'codex-theme');
 const CODEX_USER_DIR = path.join(CODEX_DEPLOY_DIR, 'user');
@@ -417,6 +419,58 @@ Unregister-ScheduledTask -TaskName '${taskName}' -Confirm:$false -ErrorAction Si
   };
 }
 
+function psQuote(str) {
+  return `'${String(str).replace(/'/g, "''")}'`;
+}
+
+function installDesktopLauncher(profile) {
+  if (process.platform !== 'win32') return { skipped: true, reason: 'windows-only' };
+  const ag = detectAntigravity(profile);
+  if (!ag.found) return { installed: false, reason: 'Antigravity installation not found' };
+  if (!fs.existsSync(WIN_LAUNCHER_VBS)) return { installed: false, reason: `Missing ${WIN_LAUNCHER_VBS}` };
+
+  const ps = `
+$ErrorActionPreference = 'Stop'
+$desktop = [Environment]::GetFolderPath('Desktop')
+$lnkPath = Join-Path $desktop ${psQuote(DESKTOP_LAUNCHER_NAME)}
+$wsh = New-Object -ComObject WScript.Shell
+$sc = $wsh.CreateShortcut($lnkPath)
+$sc.TargetPath = [IO.Path]::Combine($env:SystemRoot, 'System32', 'wscript.exe')
+$sc.Arguments = '//B //NoLogo "' + ${psQuote(WIN_LAUNCHER_VBS)} + '" "' + ${psQuote(ag.exePath)} + '"'
+$sc.WorkingDirectory = ${psQuote(ag.installDir)}
+$sc.IconLocation = ${psQuote(ag.exePath)} + ',0'
+$sc.Description = 'Antigravity (auto-start usage dashboard daemon)'
+$sc.Save()
+Write-Output $lnkPath
+`;
+  const res = runCommand('powershell.exe', ['-NoProfile', '-Command', ps]);
+  if (res.status !== 0) {
+    return { installed: false, error: (res.stderr || res.stdout || '').trim() };
+  }
+  return { installed: true, shortcut: (res.stdout || '').trim() };
+}
+
+function removeDesktopLauncher() {
+  if (process.platform !== 'win32') return { skipped: true, reason: 'windows-only' };
+  const ps = `
+$desktop = [Environment]::GetFolderPath('Desktop')
+$lnkPath = Join-Path $desktop ${psQuote(DESKTOP_LAUNCHER_NAME)}
+if (Test-Path -LiteralPath $lnkPath) {
+  $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnkPath)
+  if ($sc.TargetPath -match 'wscript\.exe$' -and $sc.Arguments -match 'launch-antigravity\.vbs') {
+    Remove-Item -LiteralPath $lnkPath -Force
+    Write-Output 'REMOVED'
+  } else {
+    Write-Output 'SKIPPED_NOT_KIT_LAUNCHER'
+  }
+} else {
+  Write-Output 'NOT_FOUND'
+}
+`;
+  const res = runCommand('powershell.exe', ['-NoProfile', '-Command', ps]);
+  return { result: (res.stdout || '').trim(), error: (res.stderr || '').trim() || null };
+}
+
 function runCodexDoctor() {
   if (!fs.existsSync(CODEX_INSTALLER)) return null;
   const res = runCommand(process.execPath, ['--disable-warning=ExperimentalWarning', CODEX_INSTALLER, 'doctor'], {
@@ -510,6 +564,9 @@ function installOrSyncDashboard(profile, { allowDualI18n = false } = {}) {
 
   const daemon = ensureWindowsCodexDaemonRunning({ forceRestartDetached: true });
   log(`Daemon status: ${JSON.stringify(daemon)}`);
+  if (process.platform === 'win32') {
+    log(`Desktop launcher: ${JSON.stringify(installDesktopLauncher(profile))}`);
+  }
   return { synced, daemon };
 }
 
@@ -722,6 +779,9 @@ async function cmdUpdate() {
       if (!checkOnly && res.status === 0) {
         syncCodexConfig(profile, { allowDualI18n });
         ensureWindowsCodexDaemonRunning({ forceRestartDetached: true });
+        if (process.platform === 'win32') {
+          log(`Desktop launcher: ${JSON.stringify(installDesktopLauncher(profile))}`);
+        }
       }
     }
   }
@@ -736,6 +796,10 @@ async function cmdRestore() {
   const profile = loadProfile();
   const onlyCn = hasFlag('--only-cn');
   const onlyDashboard = hasFlag('--only-dashboard');
+
+  if (!onlyCn && process.platform === 'win32') {
+    log(`Desktop launcher: ${JSON.stringify(removeDesktopLauncher())}`);
+  }
 
   if (!onlyCn && fs.existsSync(CODEX_INSTALLER)) {
     log('Uninstalling antigravity-codex-theme...');
@@ -791,6 +855,8 @@ Usage:
   node cli.mjs sync-config                    Push repo config/codex-theme.json to live user/ (hot-reload)
   node cli.mjs pull-config                    Pull live user/config.json back into repo config/
   node cli.mjs restore [options]              Restore original app.asar.bak and/or uninstall codex-theme
+  node cli.mjs install-launcher               (Windows) Create Desktop shortcut that starts the dashboard daemon, then Antigravity
+  node cli.mjs remove-launcher                (Windows) Remove that Desktop shortcut
 
 Options:
   --only-cn                                   Operate on Antigravity-Chinese-Localization only
@@ -816,6 +882,12 @@ try {
     pullCodexConfig();
   } else if (command === 'restore') {
     await cmdRestore();
+  } else if (command === 'install-launcher') {
+    const res = installDesktopLauncher(loadProfile());
+    log(`Desktop launcher: ${JSON.stringify(res)}`);
+    if (!res.installed) process.exitCode = 1;
+  } else if (command === 'remove-launcher') {
+    log(`Desktop launcher: ${JSON.stringify(removeDesktopLauncher())}`);
   } else {
     showHelp();
   }

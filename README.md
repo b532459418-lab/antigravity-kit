@@ -26,7 +26,8 @@ antigravity-kit/
 │   ├── custom.css             # 可选自定义样式（热重载）
 │   └── custom.js              # 可选自定义脚本（热重载）
 ├── scripts/
-│   └── win-apply-asar.ps1     # Windows 脱离进程替换/还原脚本（已兼容笔记本电池模式计划任务）
+│   ├── win-apply-asar.ps1     # Windows 脱离进程替换/还原脚本（已兼容笔记本电池模式计划任务）
+│   └── launch-antigravity.vbs # Windows 桌面快捷方式启动器（先检测并拉起守护进程，再带 CDP 参数启动客户端）
 ├── SKILL.md                   # 给 AI Agent 使用的操作说明
 └── package.json
 ```
@@ -67,6 +68,10 @@ node cli.mjs sync-config
 
 # 一键还原（卸载 codex-theme + 用 app.asar.bak 恢复原版英文）
 node cli.mjs restore
+
+# Windows：单独创建 / 移除“自动拉起守护进程”的桌面快捷方式（免开机自启拦截）
+node cli.mjs install-launcher
+node cli.mjs remove-launcher
 ```
 
 ## AI 一键安装提示词
