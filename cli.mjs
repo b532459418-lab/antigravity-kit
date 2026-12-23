@@ -431,17 +431,25 @@ function installDesktopLauncher(profile) {
 
   const ps = `
 $ErrorActionPreference = 'Stop'
-$desktop = [Environment]::GetFolderPath('Desktop')
-$lnkPath = Join-Path $desktop ${psQuote(DESKTOP_LAUNCHER_NAME)}
 $wsh = New-Object -ComObject WScript.Shell
-$sc = $wsh.CreateShortcut($lnkPath)
-$sc.TargetPath = [IO.Path]::Combine($env:SystemRoot, 'System32', 'wscript.exe')
-$sc.Arguments = '//B //NoLogo "' + ${psQuote(WIN_LAUNCHER_VBS)} + '" "' + ${psQuote(ag.exePath)} + '"'
-$sc.WorkingDirectory = ${psQuote(ag.installDir)}
-$sc.IconLocation = ${psQuote(ag.exePath)} + ',0'
-$sc.Description = 'Antigravity (auto-start usage dashboard daemon)'
-$sc.Save()
-Write-Output $lnkPath
+$targets = @(
+  (Join-Path ([Environment]::GetFolderPath('Desktop')) ${psQuote(DESKTOP_LAUNCHER_NAME)}),
+  (Join-Path ([Environment]::GetFolderPath('Programs')) ${psQuote(DESKTOP_LAUNCHER_NAME)})
+)
+$done = @()
+foreach ($lnkPath in $targets) {
+  $isDesktop = $lnkPath -eq $targets[0]
+  if (-not $isDesktop -and -not (Test-Path -LiteralPath $lnkPath)) { continue }
+  $sc = $wsh.CreateShortcut($lnkPath)
+  $sc.TargetPath = [IO.Path]::Combine($env:SystemRoot, 'System32', 'wscript.exe')
+  $sc.Arguments = '//B //NoLogo "' + ${psQuote(WIN_LAUNCHER_VBS)} + '" "' + ${psQuote(ag.exePath)} + '"'
+  $sc.WorkingDirectory = ${psQuote(ag.installDir)}
+  $sc.IconLocation = ${psQuote(ag.exePath)} + ',0'
+  $sc.Description = 'Antigravity (auto-start usage dashboard daemon)'
+  $sc.Save()
+  $done += $lnkPath
+}
+Write-Output ($done -join ';')
 `;
   const res = runCommand('powershell.exe', ['-NoProfile', '-Command', ps]);
   if (res.status !== 0) {
@@ -453,19 +461,31 @@ Write-Output $lnkPath
 function removeDesktopLauncher() {
   if (process.platform !== 'win32') return { skipped: true, reason: 'windows-only' };
   const ps = `
-$desktop = [Environment]::GetFolderPath('Desktop')
-$lnkPath = Join-Path $desktop ${psQuote(DESKTOP_LAUNCHER_NAME)}
-if (Test-Path -LiteralPath $lnkPath) {
-  $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnkPath)
+$wsh = New-Object -ComObject WScript.Shell
+$desktopLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) ${psQuote(DESKTOP_LAUNCHER_NAME)}
+$startLnk = Join-Path ([Environment]::GetFolderPath('Programs')) ${psQuote(DESKTOP_LAUNCHER_NAME)}
+$out = @()
+if (Test-Path -LiteralPath $desktopLnk) {
+  $sc = $wsh.CreateShortcut($desktopLnk)
   if ($sc.TargetPath -match 'wscript\.exe$' -and $sc.Arguments -match 'launch-antigravity\.vbs') {
-    Remove-Item -LiteralPath $lnkPath -Force
-    Write-Output 'REMOVED'
-  } else {
-    Write-Output 'SKIPPED_NOT_KIT_LAUNCHER'
-  }
-} else {
-  Write-Output 'NOT_FOUND'
+    Remove-Item -LiteralPath $desktopLnk -Force
+    $out += 'DESKTOP_REMOVED'
+  } else { $out += 'DESKTOP_SKIPPED' }
 }
+if (Test-Path -LiteralPath $startLnk) {
+  $sc = $wsh.CreateShortcut($startLnk)
+  if ($sc.TargetPath -match 'wscript\.exe$' -and $sc.Arguments -match 'launch-antigravity\.vbs') {
+    $exe = ${psQuote(path.join('D:', 'Antigravity', 'Antigravity.exe'))}
+    if ($sc.Arguments -match '"([^"]*Antigravity\.exe)"\s*$') { $exe = $Matches[1] }
+    $sc.TargetPath = $exe
+    $sc.Arguments = ''
+    $sc.WorkingDirectory = Split-Path $exe -Parent
+    $sc.IconLocation = $exe + ',0'
+    $sc.Save()
+    $out += 'STARTMENU_RESTORED'
+  } else { $out += 'STARTMENU_SKIPPED' }
+}
+Write-Output ($out -join ';')
 `;
   const res = runCommand('powershell.exe', ['-NoProfile', '-Command', ps]);
   return { result: (res.stdout || '').trim(), error: (res.stderr || '').trim() || null };
@@ -789,6 +809,10 @@ async function cmdUpdate() {
   if (!onlyDashboard && profile.localization?.enabled) {
     const ag = detectAntigravity(profile);
     await applyLocalization(profile, ag, { dryRun: checkOnly, confirmMacosCodesign });
+  }
+
+  if (!checkOnly && process.platform === 'win32' && profile.dashboard?.enabled && fs.existsSync(CODEX_INSTALLER)) {
+    log(`Launcher shortcuts: ${JSON.stringify(installDesktopLauncher(profile))}`);
   }
 }
 
