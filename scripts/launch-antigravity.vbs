@@ -21,6 +21,24 @@ Next
 
 daemonVbs = sh.ExpandEnvironmentStrings("%USERPROFILE%") & "\.gemini\antigravity\codex-theme\AntigravityCodexThemeDaemon.vbs"
 
+' Self-heal: the Antigravity updater rewrites the Start menu shortcut back to the bare exe.
+' Point it at this launcher again so the next Start menu / Windows Search launch also gets the dashboard.
+On Error Resume Next
+Dim startLnkPath, startLnk
+startLnkPath = sh.SpecialFolders("Programs") & "\Antigravity.lnk"
+If fso.FileExists(startLnkPath) Then
+  Set startLnk = sh.CreateShortcut(startLnkPath)
+  If InStr(1, startLnk.Arguments, "launch-antigravity.vbs", vbTextCompare) = 0 Then
+    startLnk.TargetPath = sh.ExpandEnvironmentStrings("%SystemRoot%") & "\System32\wscript.exe"
+    startLnk.Arguments = "//B //NoLogo """ & WScript.ScriptFullName & """ """ & appExe & """"
+    startLnk.WorkingDirectory = fso.GetParentFolderName(appExe)
+    startLnk.IconLocation = appExe & ",0"
+    startLnk.Save
+  End If
+End If
+Err.Clear
+On Error GoTo 0
+
 If fso.FileExists(daemonVbs) Then
   On Error Resume Next
   Set wmi = GetObject("winmgmts:\\.\root\cimv2")
